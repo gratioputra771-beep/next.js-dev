@@ -1,0 +1,296 @@
+// ============================================================
+// PRISMA SCHEMA: SISTEM ABSENSI QR - SMP KRISTEN PERMATA
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// MODEL SEKOLAH
+// ============================================================
+model Sekolah {
+  id             Int      @id @default(autoincrement())
+  nama           String   @db.VarChar(150)
+  alamat         String?
+  logo           String?  @db.VarChar(255)
+  kepala_sekolah String?  @db.VarChar(100)
+  npsn           String?  @db.VarChar(20)
+  created_at     DateTime @default(now())
+
+  @@map("sekolah")
+}
+
+// ============================================================
+// MODEL GURU
+// ============================================================
+model Guru {
+  id         Int        @id @default(autoincrement())
+  nama       String     @db.VarChar(100)
+  nip        String?    @unique @db.VarChar(20)
+  email      String     @unique @db.VarChar(100)
+  password   String     @db.VarChar(255)
+  no_hp      String?    @db.VarChar(15)
+  foto       String?    @db.VarChar(255)
+  jabatan    Jabatan    @default(guru)
+  status     StatusGuru @default(aktif)
+  created_at DateTime   @default(now())
+  updated_at DateTime   @updatedAt
+
+  kelas           Kelas[]       @relation("WaliKelas")
+  sesi_absensi    SesiAbsensi[] @relation("DibuatOleh")
+  absensi         Absensi[]     @relation("DicatatOleh")
+  notifikasi_guru Notifikasi[]  @relation("NotifikasiGuru")
+
+  @@map("guru")
+}
+
+// ============================================================
+// MODEL KELAS
+// ============================================================
+model Kelas {
+  id            Int         @id @default(autoincrement())
+  nama          String      @db.VarChar(20)
+  tingkat       Tingkat
+  jurusan       String?     @db.VarChar(50)
+  wali_kelas_id Int?
+  tahun_ajaran  String      @db.VarChar(10)
+  kapasitas     Int         @default(36)
+  status        StatusKelas @default(aktif)
+  created_at    DateTime    @default(now())
+
+  wali_kelas    Guru?         @relation("WaliKelas", fields: [wali_kelas_id], references: [id], onDelete: SetNull)
+  siswa         Siswa[]
+  sesi_absensi  SesiAbsensi[]
+  absensi       Absensi[]
+  rekap_bulanan RekapBulanan[]
+
+  @@map("kelas")
+}
+
+// ============================================================
+// MODEL SISWA
+// ============================================================
+model Siswa {
+  id               Int          @id @default(autoincrement())
+  nis              String       @unique @db.VarChar(20)
+  nisn             String?      @unique @db.VarChar(20)
+  nama             String       @db.VarChar(100)
+  kelas_id         Int
+  jenis_kelamin    JenisKelamin
+  tanggal_lahir    DateTime?    @db.Date
+  alamat           String?
+  no_hp            String?      @db.VarChar(15)
+  email            String?      @db.VarChar(100)
+  foto             String?      @db.VarChar(255)
+  nama_orang_tua   String?      @db.VarChar(100)
+  no_hp_orang_tua  String?      @db.VarChar(15)
+  status           StatusSiswa  @default(aktif)
+  qr_token         String?      @unique @db.VarChar(255)
+  qr_generated_at  DateTime?
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
+
+  kelas         Kelas          @relation(fields: [kelas_id], references: [id], onDelete: Restrict)
+  absensi       Absensi[]
+  qr_scan_log   QrScanLog[]
+  rekap_bulanan RekapBulanan[]
+  notifikasi    Notifikasi[]   @relation("NotifikasiSiswa")
+
+  @@map("siswa")
+}
+
+// ============================================================
+// MODEL SESI ABSENSI
+// ============================================================
+model SesiAbsensi {
+  id          Int        @id @default(autoincrement())
+  kelas_id    Int
+  tanggal     DateTime   @db.Date
+  sesi        SesiTipe
+  jam_buka    DateTime   @db.Time
+  jam_tutup   DateTime   @db.Time
+  dibuat_oleh Int
+  status      StatusSesi @default(aktif)
+  catatan     String?
+  created_at  DateTime   @default(now())
+
+  kelas       Kelas       @relation(fields: [kelas_id], references: [id])
+  guru        Guru        @relation("DibuatOleh", fields: [dibuat_oleh], references: [id])
+  absensi     Absensi[]
+  qr_scan_log QrScanLog[]
+
+  @@unique([kelas_id, tanggal, sesi], name: "unique_sesi")
+  @@map("sesi_absensi")
+}
+
+// ============================================================
+// MODEL ABSENSI
+// ============================================================
+model Absensi {
+  id              Int           @id @default(autoincrement())
+  siswa_id        Int
+  sesi_absensi_id Int
+  kelas_id        Int
+  tanggal         DateTime      @db.Date
+  sesi            SesiTipe
+  status          StatusAbsensi
+  jam_absen       DateTime?
+  keterangan      String?
+  qr_token_used   String?       @db.VarChar(255)
+  metode          MetodeAbsensi @default(qr)
+  dicatat_oleh    Int?
+  foto_bukti      String?       @db.VarChar(255)
+  created_at      DateTime      @default(now())
+  updated_at      DateTime      @updatedAt
+
+  siswa        Siswa       @relation(fields: [siswa_id], references: [id])
+  sesi_absensi SesiAbsensi @relation(fields: [sesi_absensi_id], references: [id])
+  kelas        Kelas       @relation(fields: [kelas_id], references: [id])
+  guru         Guru?       @relation("DicatatOleh", fields: [dicatat_oleh], references: [id], onDelete: SetNull)
+
+  @@unique([siswa_id, sesi_absensi_id], name: "unique_absensi")
+  @@map("absensi")
+}
+
+// ============================================================
+// MODEL QR SCAN LOG
+// ============================================================
+model QrScanLog {
+  id              Int          @id @default(autoincrement())
+  siswa_id        Int
+  qr_token        String       @db.VarChar(255)
+  sesi_absensi_id Int?
+  ip_address      String?      @db.VarChar(45)
+  user_agent      String?
+  status          StatusQrScan
+  scanned_at      DateTime     @default(now())
+
+  siswa        Siswa        @relation(fields: [siswa_id], references: [id])
+  sesi_absensi SesiAbsensi? @relation(fields: [sesi_absensi_id], references: [id])
+
+  @@map("qr_scan_log")
+}
+
+// ============================================================
+// MODEL REKAP BULANAN
+// ============================================================
+model RekapBulanan {
+  id                   Int      @id @default(autoincrement())
+  siswa_id             Int
+  kelas_id             Int
+  bulan                Int
+  tahun                Int
+  total_hadir          Int      @default(0)
+  total_alpa           Int      @default(0)
+  total_sakit          Int      @default(0)
+  total_izin           Int      @default(0)
+  persentase_kehadiran Decimal? @db.Decimal(5, 2)
+  updated_at           DateTime @updatedAt
+
+  siswa Siswa @relation(fields: [siswa_id], references: [id])
+  kelas Kelas @relation(fields: [kelas_id], references: [id])
+
+  @@unique([siswa_id, bulan, tahun], name: "unique_rekap")
+  @@map("rekap_bulanan")
+}
+
+// ============================================================
+// MODEL NOTIFIKASI
+// ============================================================
+model Notifikasi {
+  id         Int            @id @default(autoincrement())
+  guru_id    Int?
+  siswa_id   Int?
+  judul      String         @db.VarChar(200)
+  pesan      String
+  tipe       TipeNotifikasi @default(info)
+  dibaca     Boolean        @default(false)
+  created_at DateTime       @default(now())
+
+  guru  Guru?  @relation("NotifikasiGuru",  fields: [guru_id],  references: [id], onDelete: Cascade)
+  siswa Siswa? @relation("NotifikasiSiswa", fields: [siswa_id], references: [id], onDelete: Cascade)
+
+  @@map("notifikasi")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+enum Jabatan {
+  guru
+  wali_kelas
+  admin
+  kepala_sekolah
+}
+
+enum StatusGuru {
+  aktif
+  nonaktif
+}
+
+enum Tingkat {
+  VII
+  VIII
+  IX
+}
+
+enum StatusKelas {
+  aktif
+  nonaktif
+}
+
+enum JenisKelamin {
+  L
+  P
+}
+
+enum StatusSiswa {
+  aktif
+  nonaktif
+  lulus
+  pindah
+}
+
+enum SesiTipe {
+  masuk
+  pulang
+}
+
+enum StatusSesi {
+  aktif
+  selesai
+  dibatalkan
+}
+
+enum StatusAbsensi {
+  hadir
+  alpa
+  sakit
+  izin
+}
+
+enum MetodeAbsensi {
+  qr
+  manual
+}
+
+enum StatusQrScan {
+  success
+  invalid_token
+  expired
+  duplicate
+  session_closed
+}
+
+enum TipeNotifikasi {
+  info
+  warning
+  success
+  error
+}
